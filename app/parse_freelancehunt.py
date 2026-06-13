@@ -32,7 +32,7 @@ def parse_category(url, category):
 
     all_jobs = [tr for tr in soup.find_all('tr') if tr.get('data-published')]
     if not args.quiet:
-        print(f"[{category}] Found {len(all_jobs)} jobs on page")
+        print(f"[{category}] Found {len(all_jobs)} jobs on freelancehunt page")
 
     new_count = 0
     for job in all_jobs:
