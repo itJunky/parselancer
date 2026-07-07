@@ -22,7 +22,8 @@ except Exception as _e:
 from time import sleep, strftime
 from datetime import datetime
 
-print(f'=== Sender started at {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} ===')
+### DEBUG ###
+#print(f'=== Sender started at {datetime.now().strftime("%Y-%m-%d %H:%M:%S")} ===')
 
 from db import *
 from sqlalchemy.orm import sessionmaker, scoped_session

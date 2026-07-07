@@ -44,7 +44,7 @@ def parse_fl_projects(url, category):
     }
     
     try:
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=headers, timeout=30)
         response.raise_for_status()  # Проверяем, что запрос успешен
         
         soup = BeautifulSoup(response.text, 'html.parser')
@@ -96,8 +96,9 @@ def parse_fl_projects(url, category):
     except requests.RequestException as e:
         if not args.quiet:
             print(f"[{category}] Request error: {e}")
-#    except Exception as e:
-#        print(f"Произошла ошибка: {e}")
+    except IndexError as e:
+        pass
+#        print(f"[{category}] Index error on job in {url}: {e}")
 
 if __name__ == "__main__":
     for url in dev_urls:

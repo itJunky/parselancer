@@ -28,6 +28,8 @@ services:
   parser:
     extends:
       service: template_srvc
+    environment:
+      - QUIET=0
     command: bash -c "/workdir/run_parse.sh; sleep 30"
 
   sender:

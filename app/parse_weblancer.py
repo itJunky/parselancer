@@ -60,7 +60,16 @@ design_urls = [
 
 
 def parse_category(url, category):
-    page = requests.get(url).content
+    try:
+        r = requests.get(url, timeout=15)
+        r.raise_for_status()
+        page = r.content
+    except requests.exceptions.Timeout:
+        if not args.quiet: print(f"[ERROR] TIMEOUT {url}")
+        return
+    except requests.RequestException as e:
+        if not args.quiet: print(f"[ERROR] HTTP {url}:", e)
+        return
     soup = BeautifulSoup(page, 'html.parser')
 
     all_jobs = soup.find_all('article')
