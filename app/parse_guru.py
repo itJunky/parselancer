@@ -1,94 +1,105 @@
-# DISABLED: guru.com migrated to SPA (Vue.js) — job listings require JS rendering.
-# Requests-based scraping returns empty HTML. RSS feeds require authentication.
-# To restore: use Selenium/Playwright or the official guru.com API.
+import argparse
+import time
+from bs4 import BeautifulSoup
+from datetime import datetime
+from urllib.parse import urlparse
+from playwright.sync_api import sync_playwright
 
-# import requests
-# import argparse
-# from bs4 import BeautifulSoup
-# from datetime import datetime
-#
-# from db import *
-# from common import job_exist
-#
-# from sqlalchemy.orm import sessionmaker
-#
-# parser = argparse.ArgumentParser()
-# parser.add_argument('-q', '--quiet', action='store_true', help='Suppress output')
-# args = parser.parse_args()
-#
-# Session = sessionmaker(bind=engine)
-# session = Session()
-#
-# dev_url = "https://www.guru.com/d/jobs/c/programming-development/"
-# admin_url = "https://www.guru.com/d/jobs/c/programming-development/sc/database-design-administration/"
-# design_url = "https://www.guru.com/d/jobs/c/design-art/"
-# copywright_url = "https://www.guru.com/d/jobs/c/writing-translation/"
-# infosec_url = "https://www.guru.com/d/jobs/c/programming-development/sc/information-security/"
-#
-# def parse_guru_jobs(url, category):
-#     headers = {
-#         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
-#     }
-#
-#     try:
-#         response = requests.get(url, headers=headers)
-#         response.raise_for_status()
-#
-#         soup = BeautifulSoup(response.text, 'html.parser')
-#         job_cards = soup.find_all('div', class_='jobRecord')
-#
-#         if not job_cards:
-#             if not args.quiet:
-#                 print(f"[{category}] No jobs found: {url}")
-#             return
-#
-#         if not args.quiet:
-#             print(f"[{category}] Found {len(job_cards)} jobs on page")
-#
-#         new_count = 0
-#         for job in job_cards:
-#             a = job.find('h2').find('a')
-#             link = "https://www.guru.com" + a['href'].split('&')[0]
-#
-#             if job_exist(link):
-#                 continue
-#
-#             title = job.find('h2').text.strip()
-#
-#             desc_div = job.find('div', class_='jobRecord__body')
-#             description = desc_div.text.strip() if desc_div else ''
-#
-#             budget_div = job.find('div', class_='jobRecord__budget')
-#             budget_info = budget_div.text.strip() if budget_div else None
-#
-#             job_row = Job(
-#                 title=title,
-#                 date=datetime.now(),
-#                 price=budget_info,
-#                 url=link,
-#                 category=category,
-#                 parse_date=datetime.now(),
-#                 description=description
-#             )
-#             session.add(job_row)
-#             session.commit()
-#             new_count += 1
-#             if not args.quiet:
-#                 print(f"  + {title} | {budget_info} | {link}")
-#
-#         if not args.quiet:
-#             print(f"[{category}] Saved {new_count} new jobs")
-#
-#     except requests.exceptions.RequestException as e:
-#         if not args.quiet:
-#             print(f"[{category}] Request error: {e}")
-#     except Exception as e:
-#         if not args.quiet:
-#             print(f"[{category}] Error: {e}")
-#
-# if __name__ == "__main__":
-#     parse_guru_jobs(admin_url, 'admin')
-#     parse_guru_jobs(dev_url, 'webdev')
-#     parse_guru_jobs(design_url, 'webdis')
-#     parse_guru_jobs(copywright_url, 'writing')
-#     parse_guru_jobs(infosec_url, 'infosec')
+from db import *
+from common import job_exist
+
+from sqlalchemy.orm import sessionmaker
+
+parser = argparse.ArgumentParser()
+parser.add_argument('-q', '--quiet', action='store_true', help='Suppress output')
+args = parser.parse_args()
+
+Session = sessionmaker(bind=engine)
+session = Session()
+
+GURU_BASE = "https://www.guru.com"
+
+# webdev and webdis are not mapped: guru.com has no dedicated subcategory URLs.
+# programming-development jobs are routed to 'dev'; design-art jobs to 'design'.
+# writing-translation covers both writing and translation — use 'writing' only;
+# translation subscribers should also subscribe to 'writing' for guru.com coverage.
+GURU_CATEGORY_URLS = {
+    "dev":     ["https://www.guru.com/d/jobs/c/programming-development/"],
+    "design":  ["https://www.guru.com/d/jobs/c/design-art/"],
+    "writing": ["https://www.guru.com/d/jobs/c/writing-translation/"],
+    "admin":   ["https://www.guru.com/d/jobs/c/administrative-secretarial/"],
+}
+
+
+def parse_guru_category(url, category):
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.goto(url, wait_until="networkidle", timeout=30000)
+
+            html = page.content()
+            browser.close()
+
+        soup = BeautifulSoup(html, 'html.parser')
+        job_cards = soup.find_all('div', class_='jobRecord')
+
+        if not job_cards:
+            if not args.quiet:
+                print(f"[guru/{category}] No jobs found: {url}")
+            return
+
+        if not args.quiet:
+            print(f"[guru/{category}] Found {len(job_cards)} jobs on page")
+
+        for job in job_cards:
+            title_tag = job.find('h2', class_='jobRecord__title')
+            if not title_tag:
+                continue
+            a = title_tag.find('a')
+            if not a:
+                continue
+
+            title = a.get_text(strip=True)
+            raw_href = a.get('href', '')
+            clean_href = urlparse(raw_href).path
+            link = GURU_BASE + clean_href
+
+            if job_exist(link):
+                continue
+
+            budget_div = job.find('div', class_='jobRecord__budget')
+            price = budget_div.get_text(strip=True) if budget_div else None
+
+            desc_p = job.find('p', class_='jobRecord__desc')
+            description = desc_p.get_text(strip=True) if desc_p else ''
+
+            job_row = Job(
+                title=title,
+                date=datetime.now(),
+                price=price,
+                url=link,
+                category=category,
+                parse_date=datetime.now(),
+                description=description,
+            )
+            session.add(job_row)
+            session.commit()
+
+            if not args.quiet:
+                print(f"  + {title} | {price} | {link}")
+
+    except TimeoutError as e:
+        if not args.quiet:
+            print(f"[guru/{category}] Timeout: {e}")
+    except Exception as e:
+        if not args.quiet:
+            print(f"[guru/{category}] Error: {e}")
+        session.rollback()
+
+
+if __name__ == "__main__":
+    for category, urls in GURU_CATEGORY_URLS.items():
+        for url in urls:
+            parse_guru_category(url, category)
+            time.sleep(1)
