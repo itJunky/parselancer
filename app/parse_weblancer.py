@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 
 import requests
+
+session_req = requests.Session()
+session_req.headers.update({"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"})
 import argparse
 from datetime import datetime
 from bs4 import BeautifulSoup
@@ -60,7 +63,16 @@ design_urls = [
 
 
 def parse_category(url, category):
-    page = requests.get(url).content
+    try:
+        r = session_req.get(url, timeout=15)
+        r.raise_for_status()
+        page = r.content
+    except requests.exceptions.Timeout:
+        if not args.quiet: print(f"[ERROR] TIMEOUT {url}")
+        return
+    except requests.RequestException as e:
+        if not args.quiet: print(f"[ERROR] HTTP {url}:", e)
+        return
     soup = BeautifulSoup(page, 'html.parser')
 
     all_jobs = soup.find_all('article')
@@ -69,7 +81,12 @@ def parse_category(url, category):
 
     new_count = 0
     for job in all_jobs:
-        a = job.find('h2').find('a')
+        h2_el = job.find('h2')
+        if not h2_el:
+            continue
+        a = h2_el.find('a')
+        if not a:
+            continue
         link = 'https://www.weblancer.net' + a['href']
 
         if job_exist(link):
@@ -99,11 +116,19 @@ def parse_category(url, category):
             parse_date=datetime.now(),
             description=text
         )
-        session.add(job_row)
-        session.commit()
-        new_count += 1
-        if not args.quiet:
-            print(f"  + {title} | {price} | {link}")
+        try:
+            session.add(job_row)
+            session.commit()
+            new_count += 1
+            if not args.quiet:
+                print(f"  + {title} | {price} | {link}")
+        except Exception as e:
+            if not args.quiet:
+                print(f"  [DB error] {e}")
+            try:
+                session.rollback()
+            except Exception:
+                pass
 
     if not args.quiet:
         print(f"[{category}] Saved {new_count} new jobs")
