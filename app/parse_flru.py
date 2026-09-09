@@ -44,7 +44,7 @@ def parse_fl_projects(url, category):
     }
     
     try:
-        response = requests.get(url, headers=headers)
+        response = requests.get(url, headers=headers, timeout=30)
         response.raise_for_status()  # Проверяем, что запрос успешен
         
         soup = BeautifulSoup(response.text, 'html.parser')
